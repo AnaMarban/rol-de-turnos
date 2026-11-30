@@ -169,10 +169,31 @@ async function flush(){const ws=[...ST.pend];ST.pend.clear();
       try{const ref=DB.collection("semanas").doc(W);if(hasData(W))await ref.set(weekDoc(W));else await ref.delete();ST.err=false}
       catch(e){ST.err=true;ST.pend.add(W);if(e&&e.code==="unavailable")setTimeout(flush,1500+Math.random()*1500)}
       finally{ST.busy.delete(W)}}}
+  else if(ST.mode==="api"){for(const W of ws){if(ST.busy.has(W)){ST.pend.add(W);continue}ST.busy.add(W);
+      try{if(hasData(W)){await api("PUT","",{col:"semanas",id:W,data:weekDoc(W)});ETAG[W]="?"}else{await api("DELETE","",{col:"semanas",id:W});delete ETAG[W]}ST.err=false}
+      catch(e){ST.err=true;ST.pend.add(W);if(e&&e.code==="clave")askClave();else setTimeout(flush,4000)}finally{ST.busy.delete(W)}}}
   else{try{const all=JSON.parse(localStorage.getItem(LSK)||"{}");ws.forEach(W=>{if(hasData(W))all[W]=weekDoc(W);else delete all[W]});localStorage.setItem(LSK,JSON.stringify(all));ST.err=false}catch(e){ST.err=true}}
   if(ST.pend.size&&!ST.err)ST.t=setTimeout(flush,400);saveLbl()}
+/* ---------- servidor propio (Netlify): todos los navegadores ven lo mismo ---------- */
+const API="/api/datos";let CLAVE="";try{CLAVE=localStorage.getItem("cemex.rutinas.clave")||""}catch(e){}
+async function api(method,qs,body){const r=await fetch(API+(qs||""),{method,cache:"no-store",headers:{"x-clave":CLAVE,"content-type":"application/json"},body:body?JSON.stringify(body):undefined});
+  if(r.status===401)throw {code:"clave"};if(!r.ok)throw {code:"http",status:r.status};return r.json()}
+const ETAG={};
+async function pull(){const {items}=await api("GET","?col=semanas");const need=items.filter(x=>ETAG[x.id]!==x.etag).map(x=>x.id);
+  for(let i=0;i<need.length;i+=100){const {docs}=await api("GET","?col=semanas&ids="+need.slice(i,i+100).join(","));Object.entries(docs).forEach(([id,v])=>{if(v)loadDoc(Object.assign({},v,{semana:id}))})}
+  let gone=0;Object.keys(ETAG).forEach(W=>{if(!items.some(x=>x.id===W)&&!ST.pend.has(W)&&!ST.busy.has(W)){delete ETAG[W];delete S.imp[W];delete S.edits[W];delete S.apr[W];delete S.tx[W];delete S.meta[W];gone++}});
+  items.forEach(x=>ETAG[x.id]=x.etag);
+  if(!ST.migr){ST.migr=true;try{const all=JSON.parse(localStorage.getItem(LSK)||"{}");Object.values(all).forEach(d=>{if(d&&d.semana&&!items.some(x=>x.id===d.semana)){loadDoc(d);save(d.semana)}})}catch(e){}}
+  if(need.length||gone||ST.pend.size){ST.loaded=true;applyImports();render()}}
+function askClave(){const ov=$("#claveOv");if(!ov.hidden)return;ov.hidden=false;$("#claveIn").value="";$("#claveIn").focus()}
+$("#claveF").onsubmit=async e=>{e.preventDefault();CLAVE=$("#claveIn").value.trim();
+  try{await api("GET","?ping=1");try{localStorage.setItem("cemex.rutinas.clave",CLAVE)}catch(x){}$("#claveOv").hidden=true;$("#claveErr").hidden=true;
+    ST.mode="api";ST.err=false;await pull();if(ST.pend.size)flush();ST.loaded=true;applyImports();render();saveLbl();startPoll()}
+  catch(x){$("#claveErr").hidden=false}};
+let POLL=null;function startPoll(){if(POLL)return;POLL=setInterval(()=>{if(document.visibilityState==="visible"&&!ST.pend.size&&!ST.busy.size)pull().catch(e=>{if(e&&e.code==="clave")askClave()})},20000);
+  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")pull().catch(()=>{})})}
 function saveLbl(){const el=$("#saveSt");if(!el)return;el.className="savest"+(ST.err?" bad":"");
-  el.textContent=ST.err?"No se pudo guardar":ST.pend.size||ST.busy.size?"Guardando…":ST.mode==="db"?"Guardado":ST.mode==="local"?"Guardado en este navegador":"Sin guardar"}
+  el.textContent=ST.err?"No se pudo guardar":ST.pend.size||ST.busy.size?"Guardando…":ST.mode==="db"||ST.mode==="api"?"Guardado":ST.mode==="local"?"Guardado en este navegador":"Sin guardar"}
 async function startStore(){
   const use=n=>window.claude&&window.claude.use?window.claude.use(n).catch(()=>null):Promise.resolve(null);
   const [db,user]=await Promise.all([use("db"),use("user")]);USER=user;
@@ -184,6 +205,8 @@ async function startStore(){
       if(first&&!snap.metadata.fromCache){first=false;clearTimeout(tm)}ST.loaded=true;applyImports();render();saveLbl()},
       e=>{clearTimeout(tm);ST.err=true;saveLbl()});
     return}
+  if(location.protocol.startsWith("http")){try{await api("GET","?ping=1");ST.mode="api";saveLbl();await pull();ST.loaded=true;applyImports();render();saveLbl();startPoll();return}
+    catch(e){if(e&&e.code==="clave"){ST.mode="api";saveLbl();askClave();return}}}
   ST.mode="local";try{const all=JSON.parse(localStorage.getItem(LSK)||"{}");Object.values(all).forEach(loadDoc)}catch(e){ST.mode="none"}
   ST.loaded=true;applyImports();render();saveLbl()}
 async function names(ids){ids=[...new Set(ids.filter(Boolean))].filter(i=>!(i in ST.names));if(!ids.length||!USER)return;
@@ -199,7 +222,7 @@ function impBanner(W){const im=S.imp[W];if(!im)return "";const n=Object.keys(im.
   return `<div class="banner imp"><div><b>Esta semana viene del Excel</b> ${esc(im.archivo)} · hoja ${esc(im.hoja)} · ${n} personas · cargado el ${fTs(im.ts)}${esc(who(im.por))}. <button type="button" class="lnk" id="bDrop">Quitar lo del Excel</button></div>${det.length?`<ul class="sub">${det.join("")}</ul>`:""}</div>`}
 function renderHist(){const ws=[...new Set([...Object.keys(S.imp),...Object.keys(S.apr),...Object.keys(S.edits).filter(W=>Object.keys(S.edits[W]).length),...Object.keys(S.meta).filter(W=>S.meta[W].subido),...Object.keys(S.tx)])].sort().reverse();
   $("#hCnt").textContent=ws.length;
-  $("#histNote").textContent=ST.mode==="db"?"Se guarda en la página: lo ve cualquiera que la abra.":ST.mode==="local"?"Abierta como archivo: se guarda solo en este navegador. Publicada como página, se guarda para todos.":"No hay dónde guardar en esta vista.";
+  $("#histNote").textContent=ST.mode==="db"||ST.mode==="api"?"Se guarda en la página: lo ve cualquiera que la abra.":ST.mode==="local"?"Abierta como archivo: se guarda solo en este navegador. Publicada como página, se guarda para todos.":"No hay dónde guardar en esta vista.";
   names([...ws.map(W=>S.imp[W]&&S.imp[W].por),...ws.map(W=>S.apr[W]&&S.apr[W].por)]);
   $("#histBody").innerHTML=ws.length?ws.map(W=>{const im=S.imp[W],a=S.apr[W],m=S.meta[W]||{},ne=Object.values(S.edits[W]||{}).reduce((s,o)=>s+Object.keys(o).length,0);
     return `<tr><td><b>${fDs(W)} – ${fDs(addD(W,6))} ${addD(W,6).slice(0,4)}</b>${W===S.week?' <span class="tag p">en pantalla</span>':""}</td>

@@ -19,7 +19,7 @@ function corto(iso){var x=d(iso);return DNS[x.getDay()]+" "+x.getDate()+" "+MES[
 /* ---------- panel del bot ---------- */
 var B=el("div","position:fixed;top:12px;left:12px;right:auto;width:420px;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);overflow:auto;z-index:2147483647;background:#fff;color:#121c2b;border:1px solid #b6c2cf;border-top:4px solid #0a3a8c;border-radius:10px;box-shadow:0 14px 40px rgba(10,30,60,.25);font:14px Segoe UI,system-ui,sans-serif;padding:14px;display:grid;gap:10px");
 B.id="rolbot";
-var h=el("div","display:flex;justify-content:space-between;align-items:center;gap:8px");h.appendChild(el("b","font-size:16px","Bot TimeBlock · versión 7"));
+var h=el("div","display:flex;justify-content:space-between;align-items:center;gap:8px");h.appendChild(el("b","font-size:16px","Bot TimeBlock · versión 8"));
 var hb=el("div","display:flex;gap:6px");var sw=el("button","border:1px solid #b6c2cf;background:#fff;border-radius:6px;padding:4px 10px;cursor:pointer","Mover ⇄");var izq=true;sw.onclick=function(){izq=!izq;css(B,izq?"left:12px;right:auto":"right:12px;left:auto")};hb.appendChild(sw);
 var x=el("button","border:1px solid #b6c2cf;background:#fff;border-radius:6px;padding:4px 10px;cursor:pointer","Cerrar");x.onclick=function(){STOP=true;B.remove()};hb.appendChild(x);h.appendChild(hb);B.appendChild(h);
 var ta=el("textarea","width:100%;height:54px;border:1px solid #b6c2cf;border-radius:6px;padding:6px;font:12px Consolas,monospace");ta.placeholder="Pega aquí el rol aprobado (Ctrl+V)";B.appendChild(ta);
@@ -35,9 +35,19 @@ function items(){return [].slice.call(document.querySelectorAll("ul.results li")
 function findLi(nom){return items().find(function(li){return txt(li.querySelector(".itemText")).indexOf("["+nom+"]")>=0})}
 function nSel(){var m=[].slice.call(document.querySelectorAll(".matches div")).map(txt).join(" ").match(/(\d+)\s+seleccionad/);return m?+m[1]:items().filter(function(li){return li.classList.contains("selected")}).length}
 function tipBtn(label){var hs=[].slice.call(document.querySelectorAll(".ms-TooltipHost"));for(var i=0;i<hs.length;i++){if(txt(hs[i]).indexOf(label)>=0&&!B.contains(hs[i])){var b=hs[i].querySelector("button");if(b)return b}}return null}
+/* La lista de la izquierda solo dibuja los nombres que caben en pantalla: hay que desplazarla para encontrar a todos. */
+function listBox(){var u=document.querySelector("ul.results");var e=u;while(e&&e!==document.body){var cs=getComputedStyle(e);if(/(auto|scroll)/.test(cs.overflowY)&&e.scrollHeight>e.clientHeight+5)return e;e=e.parentElement}return null}
+function searchBox(){return [].slice.call(document.querySelectorAll("input")).find(function(i){return /buscar colaborador/i.test(i.placeholder||"")&&!B.contains(i)})||null}
+async function findLiScroll(nom){var li=findLi(nom);if(li)return li;
+  var sb=searchBox();if(sb&&sb.value){setVal(sb,"");await sleep(600);li=findLi(nom);if(li)return li}
+  var box=listBox();
+  if(box){box.scrollTop=0;await sleep(300);li=findLi(nom);if(li){li.scrollIntoView({block:"center"});return li}
+    var last=-1,guard=0;while(box.scrollTop!==last&&guard++<200){last=box.scrollTop;box.scrollTop=last+Math.max(60,box.clientHeight*.6);await sleep(300);li=findLi(nom);if(li){li.scrollIntoView({block:"center"});return li}}}
+  else{var seen=-1,guard2=0;while(guard2++<60){var it=items();if(!it.length)break;var lastTxt=txt(it[it.length-1]);if(lastTxt===seen)break;seen=lastTxt;it[it.length-1].scrollIntoView({block:"end"});await sleep(300);li=findLi(nom);if(li)return li}}
+  return null}
 async function select(noms){
   var des=tipBtn("Deseleccionar todos");if(des){press(des);await sleep(400)}
-  for(var i=0;i<noms.length;i++){var li=findLi(noms[i]);if(!li)return "No encontré a ["+noms[i]+"] en la lista de la izquierda.";
+  for(var i=0;i<noms.length;i++){var li=await findLiScroll(noms[i]);if(!li)return "No encontré a ["+noms[i]+"] en la lista de la izquierda.";
     var before=nSel();press(li.querySelector(".itemCheckbox")||li.querySelector(".itemText"));await sleep(300);
     if(nSel()<=before&&i>0){var t=li.querySelector(".itemText");t.dispatchEvent(new MouseEvent("click",{bubbles:true,ctrlKey:true}));await sleep(300)}}
   var n=nSel();if(n!==noms.length)return "Quedaron "+n+" seleccionados y esperaba "+noms.length+".";

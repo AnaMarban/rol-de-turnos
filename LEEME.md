@@ -38,7 +38,7 @@ Para publicar como página web, sube la carpeta completa (`index.html`, `css`, `
 
 ## Cosas a cuidar
 
-- **Si cambias `js/bot.js`**, el favorito viejo no se actualiza solo: bórralo y vuelve a arrastrar **Bot TimeBlock** desde la pestaña "Enviar a TimeBlock". Sube el número de versión del título del bot (`versión 7`) para saber cuál tienes.
+- **Si cambias `js/bot.js`**, el favorito viejo no se actualiza solo: bórralo y vuelve a arrastrar **Bot TimeBlock** desde la pestaña "Enviar a TimeBlock". Sube el número de versión del título del bot (`versión 8`) para saber cuál tienes.
 - **Nombres de turno en TimeBlock** (`T01 EO 07:00-15:00`, etc.) y los motivos de justificante (`[VAC] Vacaciones`, etc.) están en `js/app.js`, en `TBT` y `JUS`. Tienen que quedar escritos exactamente como en TimeBlock.
 - **Mínimos por turno** están en `js/app.js`, en `MINS` (lunes a sábado) y `MSUN` (domingo).
 - **Rotación por área** está en `js/app.js`, en `ROT3`, `ROT4` y `R4_AREAS` (Envase y Mantenimiento rotan en 4 semanas con agregado).
@@ -46,4 +46,5 @@ Para publicar como página web, sube la carpeta completa (`index.html`, `css`, `
 - **Cargar Excel del rol** (`js/app.js`, funciones `readRol`, `xcode` y `matchRow`): busca la hoja `ROL OFICIAL` (o la que tenga la columna "Nombre del Técnico"), lee las fechas del renglón de arriba y toma solo las 7 columnas de la semana en pantalla. Encuentra a cada persona por nómina y, si no tiene, por nombre. Si el jefe usa un código nuevo en el Excel, se agrega en `xcode`.
 - **Tiempo extra** (`js/app.js`, sección "tiempo extra"): se captura tocando el día de la persona; se guarda por semana, suma dobles/triples y horas del mes, y avisa con las reglas de la LFT. En TimeBlock se registra a mano (aparece en la lista "a mano" del bot) hasta definir cómo lo captura TimeBlock.
 - **Festivos**: una F del Excel en día de descanso obligatorio es festivo y no se manda a TimeBlock (ya lo trae).
+- **Guardado para todos (Netlify)**: subida a Netlify junto con la página de Rutinas (carpeta `public/rol/` del zip de Rutinas), todo lo de cada semana se guarda en el servidor y lo ven todos los navegadores con la clave. Abierta como archivo suelto, se guarda solo en ese navegador.
 - **Guardado e historial**: publicada como página de Claude, cada semana se guarda en la base de datos de la página (la ven todos los que la abren). Abierta como archivo suelto (doble clic o Live Server), se guarda solo en ese navegador.
