@@ -272,6 +272,9 @@ const ROL0=DATA.rol0||{};
 const rolW=W=>S.rol[W]||ROL0[W]||null;
 const rolWeeks=()=>[...new Set([...Object.keys(ROL0),...Object.keys(S.rol)])].sort();
 const isTec=k=>!(S.cfg.noTec||[]).includes(k);
+/* bajas (jubilación, renuncia): desde esa fecha ya no recibe bonches; lo anterior se queda en su historial */
+const BAJAS0={"n231275":"2026-11-23"};
+const deBaja=(k,d)=>{const b=Object.assign({},BAJAS0,S.cfg.bajas||{})[k];return !!b&&d>=b};
 if(S.mes<FIRST.slice(0,7))S.mes=FIRST.slice(0,7);
 const SEED={};DATA.seed.forEach(([an,d,n,t,s,f,nf,ev,obs])=>{const a=AREAS.find(x=>x.name===an);if(!a)return;SEED[d+"|"+a.id+"|"+n]={s,f,nf,ev,obs,src:"x"}});
 function rec(o){const day=S.days[o.d];const r=day&&day.items&&day.items[o.k];return r||SEED[o.d+"|"+o.k]||null}
@@ -296,7 +299,7 @@ function trend(f){const c=today();const w=(a,b)=>stats(OCC.filter(o=>o.d>=a&&o.d
 
 /* ---------- rol y asignación de técnicos ---------- */
 function onDuty(aid,d,t){const W=monday(d),R=rolW(W);if(!R)return null;const i=(dow(d)+6)%7,area=TECA[aid];
-  return R.gente.filter(p=>p.area===area&&isTec(p.k)&&(t===1?(p.c[i]==="1"||p.c[i]==="A"):p.c[i]===String(t)))}
+  return R.gente.filter(p=>p.area===area&&isTec(p.k)&&!deBaja(p.k,d)&&(t===1?(p.c[i]==="1"||p.c[i]==="A"):p.c[i]===String(t)))}
 function tecName(k){for(const W of rolWeeks().reverse()){const p=rolW(W).gente.find(g=>g.k===k);if(p)return p.nombre}return k||""}
 /* Cada turno recibe un solo bonche por área: todas las rutinas del día van a una persona.
    La siguiente vez que le toca a ese turno, el bonche pasa al compañero que lleva más tiempo sin recibirlo. */
@@ -319,7 +322,7 @@ const asigOf=o=>assignAll().res[o.d+"|"+o.k]||"";
 const bonOf=(d,a,t)=>assignAll().grp[d+"|"+a+"|"+t]||"";
 function setBon(d,a,t,k){const day=S.days[d]=S.days[d]||{items:{}};day.bon=day.bon||{};day.bon[a+"|"+t]=k||"-";day.asig=day.asig||{};
   (BYDAY[d]||[]).forEach(o=>{if(o.a===a&&o.t===t){if(k)day.asig[o.k]=k;else delete day.asig[o.k]}});save("d:"+d)}
-function bonSelect(d,a,t,dis){const cur=bonOf(d,a,t),duty=(onDuty(a,d,t)||[]).map(p=>p.k),ppl=allPeople(TECA[a]);
+function bonSelect(d,a,t,dis){const cur=bonOf(d,a,t),duty=(onDuty(a,d,t)||[]).map(p=>p.k),ppl=allPeople(TECA[a]).filter(p=>!deBaja(p.k,d)||p.k===cur);
   const op=p=>`<option value="${esc(p.k)}" ${p.k===cur?"selected":""}>${esc(p.nombre)}</option>`;
   return `<select class="bsel" data-bd="${d}" data-ba="${a}" data-bt="${t}" ${dis?"disabled":""}><option value="" ${cur?"":"selected"}>Sin técnico</option>`+
     (duty.length?`<optgroup label="En turno">${ppl.filter(p=>duty.includes(p.k)).map(op).join("")}</optgroup>`:"")+

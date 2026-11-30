@@ -2,6 +2,9 @@
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const P=window.ROL_DATA; // viene de js/datos.js
+/* baja: desde esa fecha la persona ya no aparece en el rol ni se manda a TimeBlock (jubilación, renuncia, cambio de área) */
+const bajaLun=b=>{const [y,m,d]=b.split("-").map(Number),x=new Date(y,m-1,d);x.setDate(x.getDate()-((x.getDay()+6)%7));return x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2,"0")+"-"+String(x.getDate()).padStart(2,"0")};
+const actW=(p,W)=>!p.baja||W<bajaLun(p.baja),act=p=>actW(p,S.week);
 const AREAS=[...new Set(P.map(p=>p.area))];
 const ROT_AREAS=["ENVASE","PALETIZADORA","GRANEL"];
 const MSUN={ENVASE:2,PALETIZADORA:2,GRANEL:0};
@@ -43,7 +46,7 @@ function cell(p,W,i,depth){
   else if(W<"2026-08-03"||(depth||0)>25)r={c:"N",n:"",src:"n"};
   else if(weekAll(p,addD(W,-7),"INC",(depth||0)+1))r={c:"INC",n:"",src:"p"};
   else{const t=propTurn(p,W,depth);if(!t)r={c:"N",n:"",src:"n"};else{const sun=isSun(p,W,t,depth);let rest=-1;
-    if(sun){const peers=P.filter(q=>q.area===p.area&&!captured(q,W)&&!weekAll(q,addD(W,-7),"INC",(depth||0)+1)).filter(q=>{const tq=q===p?t:propTurn(q,W,depth);return tq&&isSun(q,W,tq,depth)});rest=peers.indexOf(p)%2===1?4:5}
+    if(sun){const peers=P.filter(q=>q.area===p.area&&actW(q,W)&&!captured(q,W)&&!weekAll(q,addD(W,-7),"INC",(depth||0)+1)).filter(q=>{const tq=q===p?t:propTurn(q,W,depth);return tq&&isSun(q,W,tq,depth)});rest=peers.indexOf(p)%2===1?4:5}
     const code=t===4?"A":"T"+t;r={c:i===6?(sun?"T3":"D"):(i===rest?"D":code),n:"",src:"p"};if(r.c!=="T3"&&r.c!=="D"&&isFest(day))r.c="FES"}}
   S.memo.set(key,r);return r}
 const SUN_AREAS=["ENVASE","PALETIZADORA","MANTENIMIENTO"];
@@ -51,14 +54,14 @@ function captured(p,W){for(let i=0;i<7;i++)if(p.days[addD(W,i)])return true;retu
 function isSun(p,W,t,depth){if(!SUN_AREAS.includes(p.area)||t===3||p.fixed)return false;let tn=rot(p,t);const cap=capturedTurn(p,addD(W,7));if(cap)tn=cap;return tn===3}
 function capturedTurn(p,W){const e=(S.edits[W]||{})[p.id]||{},ts=[];for(let i=0;i<6;i++){const c=e[i]?e[i].c:(p.days[addD(W,i)]||[])[0];const v=c?num(c):0;if(v)ts.push(v)}return maj(ts)}
 function weekCells(p,W){return DN.map((_,i)=>cell(p,W,i,0))}
-function people(){return P.filter(p=>!S.area||p.area===S.area)}
+function people(){return P.filter(p=>act(p)&&(!S.area||p.area===S.area))}
 
 /* ---------- alertas ---------- */
 const H={T1:[7,15],T2:[15,23],T3:[23,31]};
 function alerts(W){const out=[];
-  ROT_AREAS.forEach(a=>{const ps=P.filter(p=>p.area===a);for(let i=0;i<6;i++)if(!isFest(addD(W,i)))["T1","T2","T3"].forEach(t=>{const n=ps.filter(p=>cell(p,W,i,0).c===t).length,m=MINS[a][t],an=a[0]+a.slice(1).toLowerCase();if(!n)out.push({lvl:"bad",t:`${an}: nadie en ${KINFO[t].toLowerCase()} el ${DN[i].toLowerCase()} ${fDs(addD(W,i))}.`,a,i,turn:t});else if(n<m)out.push({lvl:"w",t:`${an}: ${n} en ${KINFO[t].toLowerCase()} el ${DN[i].toLowerCase()} ${fDs(addD(W,i))} (lo normal es ${m}).`,a,i,turn:t})});
+  ROT_AREAS.forEach(a=>{const ps=P.filter(p=>p.area===a&&actW(p,W));for(let i=0;i<6;i++)if(!isFest(addD(W,i)))["T1","T2","T3"].forEach(t=>{const n=ps.filter(p=>cell(p,W,i,0).c===t).length,m=MINS[a][t],an=a[0]+a.slice(1).toLowerCase();if(!n)out.push({lvl:"bad",t:`${an}: nadie en ${KINFO[t].toLowerCase()} el ${DN[i].toLowerCase()} ${fDs(addD(W,i))}.`,a,i,turn:t});else if(n<m)out.push({lvl:"w",t:`${an}: ${n} en ${KINFO[t].toLowerCase()} el ${DN[i].toLowerCase()} ${fDs(addD(W,i))} (lo normal es ${m}).`,a,i,turn:t})});
     const ns=ps.filter(p=>cell(p,W,6,0).c==="T3").length,ms=MSUN[a],an=a[0]+a.slice(1).toLowerCase();if(ns<ms)out.push({lvl:ns?"w":"bad",t:`${an}: ${ns} para el tercer turno del domingo ${fDs(addD(W,6))} (lo normal es ${ms}).`,a,i:6,turn:"T3"})});
-  P.forEach(p=>{const cs=weekCells(p,W);if(cs.every(c=>c.c==="N"))return;
+  P.filter(p=>actW(p,W)).forEach(p=>{const cs=weekCells(p,W);if(cs.every(c=>c.c==="N"))return;
     if(!cs.some(c=>/^(D|FES|V|INC|PER|ASU|SUS)$/.test(c.c)))out.push({lvl:"bad",t:`${p.nombre}: sin día de descanso esta semana.`,p:p.id});
     const prevSun=cell(p,addD(W,-7),6,0);const seq=[prevSun,...cs];
     for(let i=1;i<seq.length;i++){const a=seq[i-1].c,b=seq[i].c;if(H[a]&&H[b]){const gap=(H[b][0]+24)-H[a][1];if(gap<=8)out.push({lvl:"w",t:`${p.nombre}: ${KINFO[a]} → ${KINFO[b]} el ${DN[i-1].toLowerCase()}, solo ${gap} h de descanso entre jornadas.`,p:p.id,i:i-1})}}});
@@ -136,7 +139,7 @@ async function importExcel(file){
   R.rows.forEach(row=>{const p=matchRow(row);if(!p){faltan.push(row.nombre.replace(/\s+/g," ")+(row.area?" ("+row.area.toLowerCase()+")":""));return}
     if(dias[p.id]){rep.push(row.nombre.trim());return}
     dias[p.id]={c:row.cs.map(x=>x?x[0]:""),n:row.cs.map(x=>x&&x[1]?x[1]:"")}});
-  const sin=P.filter(p=>!dias[p.id]).map(p=>p.nombre);
+  const sin=P.filter(p=>!dias[p.id]&&actW(p,W)).map(p=>p.nombre);
   const hadEd=Object.keys(S.edits[W]||{}).length,wasApr=!!S.apr[W];
   const difs=[];Object.entries(dias).forEach(([pid,r])=>{const ts=r.c.slice(0,6).map(c=>num(c)).filter(Boolean),ex=maj(ts);const pv=prev[pid];if(ex&&pv&&pv[0]&&pv[1]&&ex===pv[0]&&ex!==pv[1]&&ex!==rot(P.find(q=>q.id===pid),pv[1])&&ts.length>=3)difs.push({pid,seq:[pv[0],pv[1],ex]})});
   S.imp[W]={archivo:file.name,hoja:R.hoja,ts:Date.now(),por:ME.id||"",dias,faltan,repetidos:rep,sin,difs,dc:R.cols.filter(c=>c>=0).length};
@@ -288,7 +291,7 @@ function render(){S.memo.clear();
 }
 function renderCob(W,A){
   let h=`<table class="cov"><thead><tr><th style="text-align:left">Área · turno</th>${DN.map((d,i)=>`<th>${d} ${fDs(addD(W,i))}</th>`).join("")}</tr></thead><tbody>`;
-  ROT_AREAS.forEach(a=>{const ps=P.filter(p=>p.area===a);["T1","T2","T3"].forEach(t=>{h+=`<tr><td class="l">${a[0]+a.slice(1).toLowerCase()} · ${t} <span class="hint">(${MINS[a][t]})</span></td>`+[0,1,2,3,4,5,6].map(i=>{const n=ps.filter(p=>cell(p,W,i,0).c===t).length;if(i===6){const m=t==="T3"?MSUN[a]:0;if(!m&&!n)return `<td class="hint">—</td>`;return `<td class="${n<m?(n?"lo":"z"):""}">${n}</td>`}return `<td class="${!n?"z":n<MINS[a][t]?"lo":""}">${n}</td>`}).join("")+"</tr>"})});
+  ROT_AREAS.forEach(a=>{const ps=P.filter(p=>p.area===a&&actW(p,W));["T1","T2","T3"].forEach(t=>{h+=`<tr><td class="l">${a[0]+a.slice(1).toLowerCase()} · ${t} <span class="hint">(${MINS[a][t]})</span></td>`+[0,1,2,3,4,5,6].map(i=>{const n=ps.filter(p=>cell(p,W,i,0).c===t).length;if(i===6){const m=t==="T3"?MSUN[a]:0;if(!m&&!n)return `<td class="hint">—</td>`;return `<td class="${n<m?(n?"lo":"z"):""}">${n}</td>`}return `<td class="${!n?"z":n<MINS[a][t]?"lo":""}">${n}</td>`}).join("")+"</tr>"})});
   $("#cov").innerHTML=h+"</tbody></table>";
   $("#alerts").innerHTML=A.length?A.map(a=>`<li class="${a.lvl==="w"?"w":""}"><i>${a.lvl==="w"?"!":"×"}</i><span>${esc(a.t)}</span></li>`).join(""):`<li><i style="background:var(--ok-soft);color:var(--ok)">✓</i><span>Sin alertas esta semana.</span></li>`;
 }
@@ -306,13 +309,13 @@ function tbActions(p,W){const cs=weekCells(p,W),out=[];let i=0;
   Object.entries((S.tx[W]||{})[p.id]||{}).sort((a,b)=>a[0]-b[0]).forEach(([k,v])=>out.push({auto:false,tipo:"manual",del:addD(W,+k),al:addD(W,+k),txt:`Tiempo extra ${DN[k].toLowerCase()} ${fDs(addD(W,+k))}: ${txLabel(v)} · a mano en TimeBlock`}));
   return out}
 function renderTB(W,apr){
-  const tb=P.filter(p=>p.tb);let nA=0,nM=0;
+  const tb=P.filter(p=>p.tb&&actW(p,W));let nA=0,nM=0;
   $("#tbBody").innerHTML=tb.map(p=>{const R=tbActions(p,W);R.forEach(r=>r.auto?nA++:nM++);
     return `<tr><td><b>${esc(p.tb)}</b></td><td>${esc(p.area[0]+p.area.slice(1).toLowerCase())}</td><td><div class="ops">${R.map(r=>`<span class="op ${r.auto?"":"j"}">${esc(r.txt)}</span>`).join("")||'<span class="hint">sin datos</span>'}</div></td></tr>`}).join("");
   $("#tbSum").innerHTML=`<b>${tb.length}</b> colaboradores · <b>${nA}</b> movimientos que hace el bot · <b>${nM}</b> que se hacen a mano (en amarillo).`;
   $("#tbBanner").innerHTML=apr?`<div class="banner ok"><b>Listo para subir.</b> Toca "Subir a TimeBlock" y luego el favorito Bot TimeBlock dentro de TimeBlock.</div>`:`<div class="banner warn"><b>Falta aprobar el rol.</b> Esta es la vista previa de lo que se mandaría; "Subir a TimeBlock" se activa al aprobar.</div>`;
   $("#bBot").disabled=!apr;
-  const no=P.filter(p=>!p.tb);
+  const no=P.filter(p=>!p.tb&&actW(p,W));
   $("#noTb").innerHTML=`<h2>No están en TimeBlock</h2><p class="sub" style="margin:0">Aparecen en el Excel del rol pero no en la lista de TimeBlock de este usuario, así que no se mandan: ${no.map(p=>esc(p.nombre)+" ("+esc(p.area.toLowerCase())+")").join(", ")}.</p>`;
 }
 
@@ -363,13 +366,13 @@ async function saveFile(name,buf,type){
   try{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([buf],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}catch(e){toast("La descarga no está disponible en esta vista.")}}
 $("#bXls").onclick=()=>{if(typeof XLSX==="undefined")return toast("No se pudo cargar la librería de Excel.");
   const W=S.week,head=["Área","# Nómina","Nombre del Técnico",...DN.map((d,i)=>d+" "+fDs(addD(W,i)))];
-  const rows=[head];let last=null;P.forEach(p=>{rows.push([p.area!==last?p.area:"",p.nom||"",p.nombre,...weekCells(p,W).map(c=>/^T/.test(c.c)?c.c[1]+(c.n?" "+c.n:""):c.c==="N"?"":c.c==="X"?c.n:c.c)]);last=p.area});
+  const rows=[head];let last=null;P.filter(act).forEach(p=>{rows.push([p.area!==last?p.area:"",p.nom||"",p.nombre,...weekCells(p,W).map(c=>/^T/.test(c.c)?c.c[1]+(c.n?" "+c.n:""):c.c==="N"?"":c.c==="X"?c.n:c.c)]);last=p.area});
   const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(rows);ws["!cols"]=[{wch:14},{wch:10},{wch:34},...DN.map(()=>({wch:11}))];
   XLSX.utils.book_append_sheet(wb,ws,"Rol "+W);
   const tr=[["Área","# Nómina","Nombre","Fecha","Horas","Cuándo","Motivo"]];P.forEach(p=>Object.entries((S.tx[W]||{})[p.id]||{}).forEach(([i,v])=>tr.push([p.area,p.nom||"",p.nombre,addD(W,+i),+v.h,TXM[v.m]||"",v.n||""])));
   if(tr.length>1){const wt=XLSX.utils.aoa_to_sheet(tr);wt["!cols"]=[{wch:14},{wch:10},{wch:34},{wch:11},{wch:7},{wch:18},{wch:30}];XLSX.utils.book_append_sheet(wb,wt,"Tiempo extra")}saveFile(`Rol_turnos_${W}.xlsx`,XLSX.write(wb,{bookType:"xlsx",type:"array"}),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")};
 function botPlan(){const W=S.week;return {tipo:"rol-timeblock",version:1,semana:W,aprobado:S.apr[W]?new Date(S.apr[W].ts).toISOString():null,
-    colaboradores:P.filter(p=>p.tb).map(p=>({timeblock:p.tb,nomina:p.nom,area:p.area,acciones:tbActions(p,W),tiempoExtra:Object.entries((S.tx[W]||{})[p.id]||{}).map(([i,v])=>({fecha:addD(W,+i),horas:v.h,cuando:v.m,nota:v.n||""})),dias:weekCells(p,W).map((c,i)=>({fecha:addD(W,i),codigo:c.c,nota:c.n||""}))}))}}
+    colaboradores:P.filter(p=>p.tb&&actW(p,W)).map(p=>({timeblock:p.tb,nomina:p.nom,area:p.area,acciones:tbActions(p,W),tiempoExtra:Object.entries((S.tx[W]||{})[p.id]||{}).map(([i,v])=>({fecha:addD(W,+i),horas:v.h,cuando:v.m,nota:v.n||""})),dias:weekCells(p,W).map((c,i)=>({fecha:addD(W,i),codigo:c.c,nota:c.n||""}))}))}}
 async function copyText(s){try{await navigator.clipboard.writeText(s);return true}catch(e){return false}}
 async function upload(){if(!S.apr[S.week])return toast("Primero aprueba el rol.");const ok=await copyText(JSON.stringify(botPlan()));
   (S.meta[S.week]=S.meta[S.week]||{}).subido={ts:Date.now(),por:ME.id||""};save(S.week);
@@ -380,7 +383,7 @@ $("#botLink").href=BOT;$("#botLink").onclick=e=>{e.preventDefault();toast("Arrá
 $("#bBotCopy").onclick=async()=>{toast(await copyText(BOT)?"Código copiado. Crea un favorito y pégalo en la dirección.":"No se pudo copiar.")};
 $("#bBot").onclick=()=>{const W=S.week;
   const out={tipo:"rol-timeblock",version:1,semana:W,aprobado:S.apr[W]?new Date(S.apr[W].ts).toISOString():null,
-    colaboradores:P.filter(p=>p.tb).map(p=>({timeblock:p.tb,nomina:p.nom,area:p.area,dias:weekCells(p,W).map((c,i)=>({fecha:addD(W,i),codigo:c.c,nota:c.n||""}))}))};
+    colaboradores:P.filter(p=>p.tb&&actW(p,W)).map(p=>({timeblock:p.tb,nomina:p.nom,area:p.area,dias:weekCells(p,W).map((c,i)=>({fecha:addD(W,i),codigo:c.c,nota:c.n||""}))}))};
   saveFile(`TimeBlock_rol_${W}.json`,new TextEncoder().encode(JSON.stringify(out,null,1)),"application/json")};
 function toast(t){const el=$("#toast");el.textContent=t;el.hidden=false;clearTimeout(toast._t);toast._t=setTimeout(()=>el.hidden=true,4000)}
 
